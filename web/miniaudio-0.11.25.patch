@@ -1,0 +1,48 @@
+diff --git a/miniaudio.h b/miniaudio.h
+--- a/miniaudio.h
++++ b/miniaudio.h
+@@ -41695,5 +41695,5 @@ static ma_result ma_device_uninit__webaudio(ma_device* pDevice)
+             */
+-            device.webaudio.close();
++            device.audio.close();
+             device.webaudio = undefined;
+             device.pDevice = undefined;
+         }, pDevice->webaudio.deviceIndex);
+@@ -42154,3 +42154,4 @@
+             device.webaudio = new (window.AudioContext || window.webkitAudioContext)(audioContextOptions);
+-            device.webaudio.suspend();  /* The AudioContext must be created in a suspended state. */
++            device.audio = Module['bindAudio'](device.webaudio);
++            device.audio.suspend();
+             device.state = window.miniaudio.device_state.stopped;
+@@ -42269,3 +42270,3 @@ static ma_result ma_device_start__webaudio(ma_device* pDevice)
+         var device = window.miniaudio.get_device_by_index($0);
+-        device.webaudio.resume();
++        device.audio.resume();
+         device.state = window.miniaudio.device_state.started;
+@@ -42291,3 +42292,3 @@ static ma_result ma_device_stop__webaudio(ma_device* pDevice)
+         var device = window.miniaudio.get_device_by_index($0);
+-        device.webaudio.suspend();
++        device.audio.suspend();
+         device.state = window.miniaudio.device_state.stopped;
+@@ -42403,16 +42404,15 @@
+             miniaudio.unlock = function() {
+                 for(var i = 0; i < miniaudio.devices.length; ++i) {
+-                    var device = miniaudio.devices[i];
++                    const device = miniaudio.devices[i];
+                     if (device != null &&
+                         device.webaudio != null &&
+                         device.state === miniaudio.device_state.started) {
+-
+-                        device.webaudio.resume().then(() => {
+-                            _ma_device__on_notification_unlocked(device.pDevice);
+-                        },
+-                        (error) => {console.error("Failed to resume audiocontext", error);
++                        device.audio.resume(() => {
++                            if (device.state === miniaudio.device_state.started) {
++                                _ma_device__on_notification_unlocked(device.pDevice);
++                            }
+                         });
+                     }
+                 }
+                 miniaudio.unlock_event_types.map(function(event_type) {
+                     document.removeEventListener(event_type, miniaudio.unlock, true);

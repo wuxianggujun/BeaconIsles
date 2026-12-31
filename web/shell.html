@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#071727">
+  <title>浮灯群岛 · Beacon Isles</title>
+  <link rel="icon" type="image/png" href="data:image/png;base64,@ICON@">
+  <style>
+    * { box-sizing:border-box }
+    body { margin:0; background:#071727; color:#fff2c9; font:16px/1.5 system-ui,"Microsoft YaHei",sans-serif;
+           height:100vh; height:100dvh; display:grid; place-items:center; overflow:hidden;
+           padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left) }
+    main { position:relative; width:min(100%, 177.77778vh); width:min(100%, 177.77778dvh);
+           aspect-ratio:16/9; container-type:inline-size; user-select:none; isolation:isolate }
+    canvas, #splash { width:100%; height:100%; position:absolute; inset:0; display:block }
+    canvas { outline:none; touch-action:none; -webkit-touch-callout:none }
+    #splash { background:center/cover no-repeat url('data:image/jpeg;base64,@COVER@') }
+    #splash[hidden], [hidden] { display:none }
+    button { font:inherit; color:inherit; border:0; background:none; cursor:pointer; touch-action:manipulation }
+    button:focus-visible { outline:2px solid #9affdf; outline-offset:5px }
+    #launch { position:absolute; left:22%; top:84%; transform:translate(-50%,-50%); width:21%;
+              min-width:110px; min-height:32px; height:7.6%; padding:0; border-radius:100px;
+              font-size:clamp(14px,1.48cqw,28px); font-weight:700; letter-spacing:.12em;
+              background:#ffe2a3; color:#0d2a3c; box-shadow:0 3px 0 #ad7842,0 8px 25px #06132488;
+              transition:background .18s }
+    #launch:enabled:hover { background:#fff2c9 }
+    #launch:disabled { background:#132e44; color:#e8dbc2; box-shadow:inset 0 0 0 1px #f4d7a288; cursor:wait }
+    #legal { position:absolute; right:2%; bottom:2%; color:#ddedf3; font-size:clamp(11px,1.05cqw,17px) }
+    #notice, #reason { position:absolute; left:50%; transform:translateX(-50%); margin:0;
+        max-width:95%; border-radius:7px; background:#071727ed; color:#ffdc96; padding:.4em 1em;
+        font-size:clamp(12px,1.3cqw,20px); text-align:center; width:max-content; pointer-events:none }
+    #notice { bottom:1% }
+    #reason { top:4%; max-height:55%; overflow:auto; pointer-events:auto }
+    dialog { width:min(720px,92vw); max-height:80dvh; background:#102a40; color:#fff2c9; border:1px solid #ffcd7b;
+             border-radius:14px; padding:20px }
+    dialog::backdrop { background:#061524bd }
+    dialog button { float:right; color:#9affdf }
+    pre { font:13px/1.55 monospace; white-space:pre-wrap; overflow-wrap:anywhere; user-select:text }
+    aside { display:none }
+    @media (orientation:portrait) { aside { display:block; position:fixed; bottom:12%; color:#bbd8da; font-size:14px } }
+  </style>
+</head>
+<body>
+  <main>
+    <canvas id="canvas" tabindex="0" aria-label="浮灯群岛游戏画面"></canvas>
+    <section id="splash" aria-label="浮灯群岛">
+      <button id="launch" disabled>正在装载群岛…</button>
+      <button id="legal">制作与许可</button>
+      <p id="reason" role="alert" hidden></p>
+    </section>
+    <p id="notice" role="status" hidden></p>
+  </main>
+  <aside>横屏游玩，能看清完整航图和操作按钮</aside>
+  <dialog id="licenses">
+    <form method="dialog"><button autofocus>关闭</button></form>
+    <strong>浮灯群岛 · 制作与许可</strong>
+    <pre>@CREDITS@</pre>
+  </dialog>
+  <noscript>请开启 JavaScript 和 WebAssembly 后重新打开。</noscript>
+  <script id="catalog" type="application/octet-stream">@CATALOG@</script>
+  <script>
+  var Module = (() => {
+    'use strict';
+    const $ = id => document.getElementById(id);
+    const canvas = $('canvas'), splash = $('splash'), launch = $('launch');
+    const root = '@ROOT@', key = 'dev.tina.beaconisles.slot1';
+    const slot = root + '/saves/slot-0001.tsave';
+    let failed = false, writable = true, audioClosed = Promise.resolve();
+    function showFailure(detail) {
+      if (failed) return;
+      failed = true;
+      splash.hidden = false;
+      $('reason').hidden = false;
+      $('reason').textContent = '无法继续航行。' + String(detail).slice(0, 320);
+      launch.textContent = '重新加载';
+      launch.disabled = false;
+      launch.onclick = () => location.reload();
+      console.error(detail);
+    }
+    // miniaudio stops and destroys a device synchronously. Web Audio completes
+    // suspend() later and rejects it if close() overtakes it. Drain only the
+    // suspends: a resume() blocked by autoplay may wait forever for a gesture.
+    function bindAudio(context) {
+      const pauses = new Set();
+      let closing = false;
+      return {
+        suspend() {
+          const request = context.suspend().catch(showFailure);
+          pauses.add(request);
+          request.then(() => pauses.delete(request));
+        },
+        async resume(unlocked) {
+          try { await context.resume(); }
+          catch (error) {
+            // Only a pending resume on this retired context can be cancelled.
+            if (!(closing && context.state === 'closed' && error.name === 'InvalidStateError'))
+              showFailure(error);
+            return;
+          }
+          if (!closing) unlocked?.();
+        },
+        close() {
+          if (closing) return;
+          closing = true;
+          audioClosed = Promise.all(pauses).then(() => {
+            if (context.state !== 'closed') return context.close();
+          }).catch(showFailure);
+        }
+      };
+    }
+    function storageWarning(error) {
+      $('notice').hidden = false;
+      $('notice').textContent = '浏览器存档不可用，当前进度仅在本次游玩中保留。';
+      console.warn(error);
+    }
+    function decode(text) {
+      const raw = atob(text), bytes = new Uint8Array(raw.length);
+      for (let i = 0; i < raw.length; ++i) bytes[i] = raw.charCodeAt(i);
+      return bytes;
+    }
+    function encode(bytes) {
+      let result = '';
+      for (let i = 0; i < bytes.length; i += 8192)
+        result += String.fromCharCode(...bytes.subarray(i, i + 8192));
+      return btoa(result);
+    }
+    function restoreProgress() {
+      try {
+        const raw = localStorage.getItem(key);
+        if (raw === null) return;
+        const saved = JSON.parse(raw);
+        if (saved.version !== 1 || typeof saved.primary !== 'string' || typeof saved.backup !== 'string')
+          throw Error('Unsupported save');
+        const primary = decode(saved.primary), backup = decode(saved.backup);
+        Module.FS.writeFile(slot, primary);
+        if (backup.length) Module.FS.writeFile(slot + '.bak', backup);
+      } catch (error) {
+        writable = false; // Preserve existing data if its container cannot be read.
+        storageWarning(error);
+      }
+    }
+    function persistProgress() {
+      if (!writable) return;
+      try {
+        const fs = Module.FS;
+        const primary = encode(fs.readFile(slot));
+        const backup = fs.analyzePath(slot + '.bak').exists ? encode(fs.readFile(slot + '.bak')) : '';
+        localStorage.setItem(key, JSON.stringify({version:1, primary, backup}));
+        $('notice').hidden = true;
+      } catch (error) { storageWarning(error); }
+    }
+    function startGame() {
+      launch.disabled = true;
+      launch.textContent = '正在启航…';
+      canvas.focus({preventScroll:true});
+      // Start a fresh Tina session within the click that unlocks audio.
+      try { Module.callMain([]); } catch (error) { showFailure(error); }
+    }
+    function ready(label) {
+      if (failed) return;
+      splash.hidden = false;
+      launch.textContent = label;
+      launch.disabled = false;
+      launch.onclick = startGame;
+      if (!$('licenses').open) launch.focus({preventScroll:true});
+    }
+    async function prepare() {
+      try {
+        if (!window.WebGL2RenderingContext) throw Error('需要支持 WebGL 2 的浏览器，请开启硬件加速。');
+        if (!window.DecompressionStream) throw Error('请使用新版 Chrome、Edge、Firefox 或 Safari。');
+        const packed = decode($('catalog').textContent);
+        $('catalog').remove();
+        const data = new Blob([packed]).stream().pipeThrough(new DecompressionStream('gzip'));
+        const content = new Uint8Array(await new Response(data).arrayBuffer());
+        Module.FS.mkdirTree(root + '/content');
+        Module.FS.mkdirTree(root + '/saves');
+        Module.FS.writeFile(root + '/content/catalog.pck', content, {canOwn:true});
+        restoreProgress();
+        ready('进入群岛');
+      } catch (error) { showFailure(error); }
+    }
+    $('legal').onclick = () => $('licenses').showModal();
+    canvas.addEventListener('pointerdown', event => {
+      canvas.focus({preventScroll:true});
+      if (event.pointerType === 'mouse') canvas.setPointerCapture(event.pointerId);
+    });
+    canvas.addEventListener('contextmenu', event => event.preventDefault());
+    canvas.addEventListener('webglcontextlost', () => showFailure('WebGL 绘图上下文已丢失，请重新加载。'));
+    window.addEventListener('pagehide', () => Module.suspendGame?.());
+    document.addEventListener('visibilitychange', () => { if (document.hidden) Module.suspendGame?.(); });
+    window.addEventListener('error', event => showFailure(event.message));
+    window.addEventListener('unhandledrejection', event => showFailure(event.reason));
+    return {canvas, onRuntimeInitialized:prepare, onAbort:showFailure, showFailure, persistProgress, bindAudio,
+      firstFrame() { if (!failed) splash.hidden = true; },
+      async finishGame() {
+        await audioClosed;
+        ready('再次启航');
+      }
+    };
+  })();
+  </script>
+  {{{ SCRIPT }}}
+</body>
+</html>

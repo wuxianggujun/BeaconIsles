@@ -1,0 +1,8 @@
+<resources>
+    <style name="Isles" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowFullscreen">true</item>
+        <item name="android:windowBackground">#0b1e33</item>
+        <item name="android:colorAccent">#ffcb70</item>
+        <item name="android:windowNoTitle">true</item>
+    </style>
+</resources>

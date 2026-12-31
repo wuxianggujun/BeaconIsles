@@ -1,0 +1,12 @@
+{
+  "version": 6,
+  "configurePresets": [{
+    "name":"release", "generator":"Visual Studio 18 2026", "architecture":"x64",
+    "binaryDir":"${sourceDir}/.work",
+    "cacheVariables": {"CMAKE_CONFIGURATION_TYPES":"Release"}
+  }],
+  "buildPresets": [{
+    "name":"release", "configurePreset":"release", "configuration":"Release",
+    "targets":["BeaconIsles"], "jobs":2, "nativeToolOptions":["/nr:false"]
+  }]
+}
